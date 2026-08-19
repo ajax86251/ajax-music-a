@@ -100,6 +100,11 @@ class LibraryRepository {
   Future<List<Folder>> folders() => _db.select(_db.folders).get();
 
   Future<Folder> addFolder(String uri, String name) async {
+    final existing = await (_db.select(
+      _db.folders,
+    )..where((f) => f.uri.equals(uri))).getSingleOrNull();
+    if (existing != null) return existing;
+
     final id = await _db
         .into(_db.folders)
         .insert(

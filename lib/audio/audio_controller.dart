@@ -21,6 +21,7 @@ final playerControllerProvider =
 class PlayerController extends Notifier<PlayerState> {
   AppAudioHandler get _handler => ref.read(audioHandlerProvider);
   final _random = Random();
+  int _completionHandledIndex = -1;
 
   @override
   PlayerState build() {
@@ -37,6 +38,13 @@ class PlayerController extends Notifier<PlayerState> {
           : ps.playing;
       if (idx != state.index || effectivePlaying != state.playing) {
         state = state.copyWith(index: idx, playing: effectivePlaying);
+      }
+      if (ps.processingState == AudioProcessingState.completed &&
+          idx != null &&
+          idx == state.index &&
+          _completionHandledIndex != idx) {
+        _completionHandledIndex = idx;
+        unawaited(_advanceAfterCompletion());
       }
     });
     ref.onDispose(sub.cancel);
@@ -177,6 +185,7 @@ class PlayerController extends Notifier<PlayerState> {
   int? _nextIndex() {
     final q = state.queue;
     if (q.isEmpty) return null;
+    if (state.repeat == PlaybackRepeat.one) return state.index;
     if (state.shuffle && q.length > 1) {
       var n = state.index;
       while (n == state.index) {
@@ -203,6 +212,7 @@ class PlayerController extends Notifier<PlayerState> {
     required bool fadeTransition,
   }) async {
     if (index < 0 || index >= state.queue.length) return;
+    _completionHandledIndex = -1;
     final wasPlaying = state.playing;
     final oldIndex = state.index;
     final shouldRestore = restorePosition && !(wasPlaying && oldIndex == index);
@@ -224,6 +234,14 @@ class PlayerController extends Notifier<PlayerState> {
     }
 
     if (fade) await _handler.fadeTo(1);
+  }
+
+  Future<void> _advanceAfterCompletion() async {
+    try {
+      await next();
+    } catch (_) {
+      state = state.copyWith(playing: false);
+    }
   }
 
   Future<Duration> _resumePosition(PlayableItem? item) async {

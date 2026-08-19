@@ -547,7 +547,7 @@ class _QuickItem extends StatelessWidget {
           children: [
             if (hasRecentArtwork)
               AlbumArt(
-                seed: song.album.isEmpty ? song.title : song.album,
+                seed: song!.album.isEmpty ? song.title : song.album,
                 artworkPath: artworkPath,
                 size: 44,
                 borderRadius: 14,
