@@ -3,10 +3,12 @@ import 'dart:math' as math;
 import 'lyrics_source.dart';
 
 int lyricsSourcePriority(String source) => switch (source) {
-  'local' => 3,
+  'local' => 4,
+  'manual' => 3,
+  'LRCLIB' => 2,
+  'lyrics.ovh' => 2,
   'network' => 2,
   'auto' => 2,
-  'manual' => 1,
   _ => 0,
 };
 

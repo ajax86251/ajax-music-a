@@ -216,7 +216,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                           ? scheme.primary
                           : scheme.onSurfaceVariant,
                       icon: const Icon(Icons.shuffle),
-                      onPressed: () => ctrl.toggleShuffle(),
+                      onPressed: () async {
+                        await ctrl.toggleShuffle();
+                        if (!context.mounted) return;
+                        _toast(
+                          context,
+                          ref.read(playerControllerProvider).shuffle
+                              ? '已开启随机播放'
+                              : '已关闭随机播放',
+                        );
+                      },
                     ),
                     const SizedBox(width: 18),
                     IconButton(
@@ -246,7 +255,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                             ? Icons.repeat_one
                             : Icons.repeat,
                       ),
-                      onPressed: () => ctrl.cycleRepeat(),
+                      onPressed: () {
+                        ctrl.cycleRepeat();
+                        final mode = ref.read(playerControllerProvider).repeat;
+                        _toast(context, switch (mode) {
+                          PlaybackRepeat.one => '已开启单曲循环',
+                          PlaybackRepeat.all => '已开启列表循环',
+                          PlaybackRepeat.off => '已关闭循环播放',
+                        });
+                      },
                     ),
                   ],
                 ),
@@ -265,11 +282,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       icon: const Icon(Icons.lyrics_outlined),
                       onPressed: () => context.push('/lyrics-search'),
                     ),
-                    IconButton(
-                      tooltip: '最小化',
-                      icon: const Icon(Icons.minimize),
-                      onPressed: () => _minimize(context),
-                    ),
+                    if (item.id.isEmpty)
+                      IconButton(
+                        tooltip: '最小化',
+                        icon: const Icon(Icons.more_horiz),
+                        onPressed: () => _toast(context, '更多操作'),
+                      ),
                     IconButton(
                       icon: const Icon(Icons.more_horiz),
                       onPressed: () => _toast(context, '更多操作'),
@@ -291,14 +309,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       ..showSnackBar(
         SnackBar(content: Text(msg), duration: const Duration(seconds: 1)),
       );
-  }
-
-  void _minimize(BuildContext context) {
-    if (context.canPop()) {
-      context.pop();
-    } else {
-      context.go('/home');
-    }
   }
 }
 

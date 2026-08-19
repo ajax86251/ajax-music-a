@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/services/saf_service.dart';
+import '../../audio/audio_controller.dart';
 import '../../data/data_providers.dart';
 import '../../data/database/app_database.dart';
 import '../../data/repositories/library_repository.dart';
@@ -94,6 +95,7 @@ class LibraryActions {
 
   Future<void> removeFolder(int folderId) async {
     await _ref.read(libraryRepositoryProvider).removeFolder(folderId);
+    await _ref.read(playerControllerProvider.notifier).clearQueue();
     _refresh();
   }
 

@@ -5,23 +5,23 @@ import 'package:ajax_music/features/lyrics/lyrics_source.dart';
 
 void main() {
   group('Lyrics priority', () {
-    test('source priority follows local > network > manual', () {
+    test('source priority follows local > manual > network', () {
       expect(
         lyricsSourcePriority('local'),
         greaterThan(lyricsSourcePriority('network')),
       );
       expect(
-        lyricsSourcePriority('network'),
-        greaterThan(lyricsSourcePriority('manual')),
+        lyricsSourcePriority('manual'),
+        greaterThan(lyricsSourcePriority('network')),
       );
       expect(lyricsSourcePriority('auto'), lyricsSourcePriority('network'));
       expect(
         shouldReplaceLyrics(existingSource: 'manual', newSource: 'network'),
-        isTrue,
+        isFalse,
       );
       expect(
         shouldReplaceLyrics(existingSource: 'network', newSource: 'manual'),
-        isFalse,
+        isTrue,
       );
     });
 

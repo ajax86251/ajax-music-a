@@ -36,8 +36,16 @@ class PlayerController extends Notifier<PlayerState> {
       final effectivePlaying = (!ps.playing && transient)
           ? state.playing
           : ps.playing;
-      if (idx != state.index || effectivePlaying != state.playing) {
-        state = state.copyWith(index: idx, playing: effectivePlaying);
+      final validIndex =
+          state.queue.isNotEmpty &&
+          idx != null &&
+          idx >= 0 &&
+          idx < state.queue.length;
+      if (validIndex && idx != state.index) {
+        state = state.copyWith(index: idx);
+      }
+      if (effectivePlaying != state.playing) {
+        state = state.copyWith(playing: effectivePlaying);
       }
       if (ps.processingState == AudioProcessingState.completed &&
           idx != null &&
@@ -54,17 +62,14 @@ class PlayerController extends Notifier<PlayerState> {
   /// 以指定列表作为队列开始播放（列表页点歌入口）
   Future<void> playQueue(List<PlayableItem> items, {int startIndex = 0}) async {
     if (items.isEmpty) return;
+    final targetIndex = startIndex.clamp(0, items.length - 1);
     await _savePosition();
     // 先置为播放中：进入播放页的第一帧即与播放状态一致（唱臂贴盘），
     // 异步加载期间的瞬时 false 由 playbackStateStream 的 transient 过滤忽略
-    state = state.copyWith(
-      queue: items,
-      index: startIndex.clamp(0, items.length - 1),
-      playing: true,
-    );
-    await _handler.setQueue(items, startIndex: startIndex);
+    state = state.copyWith(queue: items, index: targetIndex, playing: true);
+    await _handler.setQueue(items, startIndex: targetIndex);
     await _startIndex(
-      state.index,
+      targetIndex,
       restorePosition: true,
       fadeTransition: false,
     );
@@ -125,7 +130,10 @@ class PlayerController extends Notifier<PlayerState> {
   Future<void> toggleShuffle() async {
     final on = !state.shuffle;
     await _handler.setShuffle(on);
-    state = state.copyWith(shuffle: on);
+    state = state.copyWith(
+      shuffle: on,
+      repeat: on ? PlaybackRepeat.off : state.repeat,
+    );
   }
 
   Future<void> cycleRepeat() async {
@@ -134,13 +142,16 @@ class PlayerController extends Notifier<PlayerState> {
       PlaybackRepeat.one => PlaybackRepeat.off,
       PlaybackRepeat.off => PlaybackRepeat.all,
     };
-    state = state.copyWith(repeat: next);
+    state = state.copyWith(
+      repeat: next,
+      shuffle: next != PlaybackRepeat.off ? false : state.shuffle,
+    );
   }
 
   Future<void> clearQueue() async {
     await _savePosition();
-    await _handler.clearQueue();
     state = state.copyWith(queue: const [], index: -1, playing: false);
+    await _handler.clearQueue();
   }
 
   /// 追加到队列末尾（不打断当前播放）

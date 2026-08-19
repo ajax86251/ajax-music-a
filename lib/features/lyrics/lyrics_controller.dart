@@ -75,7 +75,7 @@ class LyricsActions {
         .saveLyrics(
           songId,
           best.content!,
-          source: 'network',
+          source: best.source ?? 'network',
           isUserSelected: false,
         );
     _ref.invalidate(lyricsProvider);

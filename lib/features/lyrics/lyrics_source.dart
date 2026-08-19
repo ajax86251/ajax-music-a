@@ -80,7 +80,7 @@ class LrcLibLyricsSource implements LyricsSource {
     final data = jsonDecode(utf8.decode(resp.bodyBytes));
     if (data is! List) return const [];
 
-    return data.map((e) {
+    final candidates = data.map((e) {
       final synced = (e['syncedLyrics'] as String?)?.trim() ?? '';
       final plain = (e['plainLyrics'] as String?)?.trim() ?? '';
       final content = synced.isNotEmpty ? synced : plain;
@@ -94,6 +94,41 @@ class LrcLibLyricsSource implements LyricsSource {
         synced: synced.isNotEmpty,
       );
     }).toList();
+    if (candidates.isNotEmpty) return candidates;
+
+    // Search can miss exact metadata. Try LRCLIB's exact-match endpoint once
+    // before allowing the independent fallback source to take over.
+    final exactUri = Uri.parse('$_base/get').replace(
+      queryParameters: {
+        'track_name': title,
+        'artist_name': artist,
+        if (album != null && album.trim().isNotEmpty)
+          'album_name': album.trim(),
+        if (durationSeconds != null && durationSeconds > 0)
+          'duration': '$durationSeconds',
+      },
+    );
+    final exact = await _client
+        .get(exactUri, headers: {'User-Agent': _userAgent})
+        .timeout(const Duration(seconds: 8));
+    if (exact.statusCode != 200) return const [];
+    final e = jsonDecode(utf8.decode(exact.bodyBytes));
+    if (e is! Map) return const [];
+    final synced = (e['syncedLyrics'] as String?)?.trim() ?? '';
+    final plain = (e['plainLyrics'] as String?)?.trim() ?? '';
+    final content = synced.isNotEmpty ? synced : plain;
+    if (content.isEmpty) return const [];
+    return [
+      LyricCandidate(
+        title: (e['trackName'] as String?)?.trim() ?? title,
+        artist: (e['artistName'] as String?)?.trim() ?? artist,
+        album: e['albumName'] as String?,
+        content: content,
+        duration: (e['duration'] as num?)?.toInt(),
+        source: 'LRCLIB',
+        synced: synced.isNotEmpty,
+      ),
+    ];
   }
 }
 

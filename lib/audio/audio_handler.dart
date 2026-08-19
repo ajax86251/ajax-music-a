@@ -137,6 +137,7 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> clearQueue() async {
     _items.clear();
     queue.add(const []);
+    await _player.stop();
     await _player.clearAudioSources();
   }
 
