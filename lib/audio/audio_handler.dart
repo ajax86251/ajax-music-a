@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../features/settings/eq_presets.dart';
 import 'audio_state.dart';
 
 /// 全局唯一的音频处理中心（claude.md §20 / §35）
@@ -10,7 +13,14 @@ import 'audio_state.dart';
 /// - 独立于 UI 生命周期，负责队列、播放控制、系统媒体中心对接；
 /// - UI 不直接接触 AudioPlayer，一律通过 [audioHandlerProvider] 访问。
 class AppAudioHandler extends BaseAudioHandler with SeekHandler {
-  AppAudioHandler({AudioPlayer? player}) : _player = player ?? AudioPlayer() {
+  AppAudioHandler({AudioPlayer? player}) : this._init(player, _createEffects());
+
+  AppAudioHandler._init(AudioPlayer? player, List<AndroidAudioEffect> effects)
+      : _equalizer = effects.isEmpty ? null : effects.first as AndroidEqualizer,
+        _player = player ??
+            AudioPlayer(
+              audioPipeline: AudioPipeline(androidAudioEffects: effects),
+            ) {
     _player.playbackEventStream.map(_transformEvent).pipe(playbackState);
     // 曲目切换 → 发布媒体信息（通知栏 / 锁屏 / 蓝牙显示，claude.md §21）
     _player.currentIndexStream.listen((index) {
@@ -20,7 +30,13 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
     });
   }
 
+  /// 均衡器效果实例（仅 Android 创建，iOS/Windows 为 null）
+  final AndroidEqualizer? _equalizer;
+
   final AudioPlayer _player;
+
+  static List<AndroidAudioEffect> _createEffects() =>
+      [if (Platform.isAndroid) AndroidEqualizer()];
 
   /// 当前队列（MediaItem 形态，同步给系统媒体中心）
   final List<MediaItem> _items = [];
@@ -75,12 +91,57 @@ class AppAudioHandler extends BaseAudioHandler with SeekHandler {
   /// 在指定索引处播放（随机播放时由控制器传入目标索引）
   Future<void> playAt(int index) async {
     if (index < 0 || index >= _items.length) return;
-    await _player.seek(Duration.zero, index: index);
-    await _player.play();
+    if (_player.processingState == ProcessingState.idle) {
+      // 新队列通过 setAudioSources(preload:false) 设置后尚未加载，
+      // 目标索引已经记录在 just_audio 的待加载请求里：直接 play() 会按该索引加载。
+      // 此时绝不能先 seek(index)：just_audio 的 seek() 会清空待加载的初始索引，
+      // 随后 play() 会回落到第一首（首次从列表点歌必现「始终播放第一首」的 bug）。
+      await _player.play();
+    } else {
+      await _player.seek(Duration.zero, index: index);
+      await _player.play();
+    }
   }
 
   Future<void> setVolume(double value) =>
       _player.setVolume(value.clamp(0.0, 1.0));
+
+  /// 应用均衡器预设（人声增强 / 流行 / 古典 等，参考 Windows 版 eqPresets）。
+  /// 仅 Android 生效；参数就绪前调用会等待首次加载后自动应用。
+  Future<void> applyEqPreset(int presetIndex) async {
+    final eq = _equalizer;
+    if (eq == null) return;
+    final preset = eqPresets[presetIndex.clamp(0, eqPresets.length - 1)];
+    try {
+      final params = await eq.parameters;
+      final bands = [...params.bands]
+        ..sort((a, b) => a.centerFrequency.compareTo(b.centerFrequency));
+      for (var i = 0; i < preset.gains.length && i < eqBandCenters.length; i++) {
+        final band = _nearestBand(bands, eqBandCenters[i]);
+        if (band != null) await band.setGain(preset.gains[i]);
+      }
+      final enabled = preset.gains.any((g) => g != 0);
+      if (enabled != eq.enabled) await eq.setEnabled(enabled);
+    } catch (_) {
+      // 设备/平台不支持均衡器时静默降级，绝不影响播放
+    }
+  }
+
+  AndroidEqualizerBand? _nearestBand(
+    List<AndroidEqualizerBand> bands,
+    double target,
+  ) {
+    AndroidEqualizerBand? best;
+    var bestDiff = double.infinity;
+    for (final b in bands) {
+      final diff = (b.centerFrequency - target).abs();
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        best = b;
+      }
+    }
+    return best;
+  }
 
   Future<void> uiPlay() => _player.play();
 

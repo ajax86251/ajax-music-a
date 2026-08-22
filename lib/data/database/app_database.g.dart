@@ -2920,6 +2920,360 @@ class LyricsCompanion extends UpdateCompanion<Lyric> {
   }
 }
 
+class $CoverCacheTable extends CoverCache
+    with TableInfo<$CoverCacheTable, CoverCacheData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CoverCacheTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _cacheKeyMeta = const VerificationMeta(
+    'cacheKey',
+  );
+  @override
+  late final GeneratedColumn<String> cacheKey = GeneratedColumn<String>(
+    'cache_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _filePathMeta = const VerificationMeta(
+    'filePath',
+  );
+  @override
+  late final GeneratedColumn<String> filePath = GeneratedColumn<String>(
+    'file_path',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    cacheKey,
+    status,
+    filePath,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cover_cache';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CoverCacheData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('cache_key')) {
+      context.handle(
+        _cacheKeyMeta,
+        cacheKey.isAcceptableOrUnknown(data['cache_key']!, _cacheKeyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_cacheKeyMeta);
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_statusMeta);
+    }
+    if (data.containsKey('file_path')) {
+      context.handle(
+        _filePathMeta,
+        filePath.isAcceptableOrUnknown(data['file_path']!, _filePathMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  CoverCacheData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CoverCacheData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      cacheKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cache_key'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      filePath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}file_path'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $CoverCacheTable createAlias(String alias) {
+    return $CoverCacheTable(attachedDatabase, alias);
+  }
+}
+
+class CoverCacheData extends DataClass implements Insertable<CoverCacheData> {
+  final int id;
+  final String cacheKey;
+
+  /// ok | not_found | failed
+  final String status;
+  final String? filePath;
+  final DateTime updatedAt;
+  const CoverCacheData({
+    required this.id,
+    required this.cacheKey,
+    required this.status,
+    this.filePath,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['cache_key'] = Variable<String>(cacheKey);
+    map['status'] = Variable<String>(status);
+    if (!nullToAbsent || filePath != null) {
+      map['file_path'] = Variable<String>(filePath);
+    }
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  CoverCacheCompanion toCompanion(bool nullToAbsent) {
+    return CoverCacheCompanion(
+      id: Value(id),
+      cacheKey: Value(cacheKey),
+      status: Value(status),
+      filePath: filePath == null && nullToAbsent
+          ? const Value.absent()
+          : Value(filePath),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory CoverCacheData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CoverCacheData(
+      id: serializer.fromJson<int>(json['id']),
+      cacheKey: serializer.fromJson<String>(json['cacheKey']),
+      status: serializer.fromJson<String>(json['status']),
+      filePath: serializer.fromJson<String?>(json['filePath']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'cacheKey': serializer.toJson<String>(cacheKey),
+      'status': serializer.toJson<String>(status),
+      'filePath': serializer.toJson<String?>(filePath),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  CoverCacheData copyWith({
+    int? id,
+    String? cacheKey,
+    String? status,
+    Value<String?> filePath = const Value.absent(),
+    DateTime? updatedAt,
+  }) => CoverCacheData(
+    id: id ?? this.id,
+    cacheKey: cacheKey ?? this.cacheKey,
+    status: status ?? this.status,
+    filePath: filePath.present ? filePath.value : this.filePath,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  CoverCacheData copyWithCompanion(CoverCacheCompanion data) {
+    return CoverCacheData(
+      id: data.id.present ? data.id.value : this.id,
+      cacheKey: data.cacheKey.present ? data.cacheKey.value : this.cacheKey,
+      status: data.status.present ? data.status.value : this.status,
+      filePath: data.filePath.present ? data.filePath.value : this.filePath,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CoverCacheData(')
+          ..write('id: $id, ')
+          ..write('cacheKey: $cacheKey, ')
+          ..write('status: $status, ')
+          ..write('filePath: $filePath, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, cacheKey, status, filePath, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CoverCacheData &&
+          other.id == this.id &&
+          other.cacheKey == this.cacheKey &&
+          other.status == this.status &&
+          other.filePath == this.filePath &&
+          other.updatedAt == this.updatedAt);
+}
+
+class CoverCacheCompanion extends UpdateCompanion<CoverCacheData> {
+  final Value<int> id;
+  final Value<String> cacheKey;
+  final Value<String> status;
+  final Value<String?> filePath;
+  final Value<DateTime> updatedAt;
+  const CoverCacheCompanion({
+    this.id = const Value.absent(),
+    this.cacheKey = const Value.absent(),
+    this.status = const Value.absent(),
+    this.filePath = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  });
+  CoverCacheCompanion.insert({
+    this.id = const Value.absent(),
+    required String cacheKey,
+    required String status,
+    this.filePath = const Value.absent(),
+    required DateTime updatedAt,
+  }) : cacheKey = Value(cacheKey),
+       status = Value(status),
+       updatedAt = Value(updatedAt);
+  static Insertable<CoverCacheData> custom({
+    Expression<int>? id,
+    Expression<String>? cacheKey,
+    Expression<String>? status,
+    Expression<String>? filePath,
+    Expression<DateTime>? updatedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (cacheKey != null) 'cache_key': cacheKey,
+      if (status != null) 'status': status,
+      if (filePath != null) 'file_path': filePath,
+      if (updatedAt != null) 'updated_at': updatedAt,
+    });
+  }
+
+  CoverCacheCompanion copyWith({
+    Value<int>? id,
+    Value<String>? cacheKey,
+    Value<String>? status,
+    Value<String?>? filePath,
+    Value<DateTime>? updatedAt,
+  }) {
+    return CoverCacheCompanion(
+      id: id ?? this.id,
+      cacheKey: cacheKey ?? this.cacheKey,
+      status: status ?? this.status,
+      filePath: filePath ?? this.filePath,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (cacheKey.present) {
+      map['cache_key'] = Variable<String>(cacheKey.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (filePath.present) {
+      map['file_path'] = Variable<String>(filePath.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CoverCacheCompanion(')
+          ..write('id: $id, ')
+          ..write('cacheKey: $cacheKey, ')
+          ..write('status: $status, ')
+          ..write('filePath: $filePath, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -2931,6 +3285,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     this,
   );
   late final $LyricsTable lyrics = $LyricsTable(this);
+  late final $CoverCacheTable coverCache = $CoverCacheTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -2942,6 +3297,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     playlistSongs,
     playbackHistory,
     lyrics,
+    coverCache,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -5503,6 +5859,198 @@ typedef $$LyricsTableProcessedTableManager =
       Lyric,
       PrefetchHooks Function({bool songId})
     >;
+typedef $$CoverCacheTableCreateCompanionBuilder = CoverCacheCompanion Function({
+  Value<int> id,
+  required String cacheKey,
+  required String status,
+  Value<String?> filePath,
+  required DateTime updatedAt,
+});
+typedef $$CoverCacheTableUpdateCompanionBuilder = CoverCacheCompanion Function({
+  Value<int> id,
+  Value<String> cacheKey,
+  Value<String> status,
+  Value<String?> filePath,
+  Value<DateTime> updatedAt,
+});
+
+class $$CoverCacheTableFilterComposer
+    extends Composer<_$AppDatabase, $CoverCacheTable> {
+  $$CoverCacheTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cacheKey => $composableBuilder(
+    column: $table.cacheKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get filePath => $composableBuilder(
+    column: $table.filePath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CoverCacheTableOrderingComposer
+    extends Composer<_$AppDatabase, $CoverCacheTable> {
+  $$CoverCacheTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cacheKey => $composableBuilder(
+    column: $table.cacheKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get filePath => $composableBuilder(
+    column: $table.filePath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CoverCacheTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CoverCacheTable> {
+  $$CoverCacheTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get cacheKey =>
+      $composableBuilder(column: $table.cacheKey, builder: (column) => column);
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get filePath =>
+      $composableBuilder(column: $table.filePath, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$CoverCacheTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $CoverCacheTable,
+          CoverCacheData,
+          $$CoverCacheTableFilterComposer,
+          $$CoverCacheTableOrderingComposer,
+          $$CoverCacheTableAnnotationComposer,
+          $$CoverCacheTableCreateCompanionBuilder,
+          $$CoverCacheTableUpdateCompanionBuilder,
+          (
+            CoverCacheData,
+            BaseReferences<_$AppDatabase, $CoverCacheTable, CoverCacheData>,
+          ),
+          CoverCacheData,
+          PrefetchHooks Function()
+        > {
+  $$CoverCacheTableTableManager(_$AppDatabase db, $CoverCacheTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CoverCacheTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CoverCacheTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$CoverCacheTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<String> cacheKey = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String?> filePath = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => CoverCacheCompanion(
+                id: id,
+                cacheKey: cacheKey,
+                status: status,
+                filePath: filePath,
+                updatedAt: updatedAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String cacheKey,
+                required String status,
+                Value<String?> filePath = const Value.absent(),
+                required DateTime updatedAt,
+              }) => CoverCacheCompanion.insert(
+                id: id,
+                cacheKey: cacheKey,
+                status: status,
+                filePath: filePath,
+                updatedAt: updatedAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CoverCacheTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $CoverCacheTable,
+      CoverCacheData,
+      $$CoverCacheTableFilterComposer,
+      $$CoverCacheTableOrderingComposer,
+      $$CoverCacheTableAnnotationComposer,
+      $$CoverCacheTableCreateCompanionBuilder,
+      $$CoverCacheTableUpdateCompanionBuilder,
+      (
+        CoverCacheData,
+        BaseReferences<_$AppDatabase, $CoverCacheTable, CoverCacheData>,
+      ),
+      CoverCacheData,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -5519,4 +6067,6 @@ class $AppDatabaseManager {
       $$PlaybackHistoryTableTableManager(_db, _db.playbackHistory);
   $$LyricsTableTableManager get lyrics =>
       $$LyricsTableTableManager(_db, _db.lyrics);
+  $$CoverCacheTableTableManager get coverCache =>
+      $$CoverCacheTableTableManager(_db, _db.coverCache);
 }

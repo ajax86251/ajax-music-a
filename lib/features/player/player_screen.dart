@@ -8,6 +8,7 @@ import '../../core/constants/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../features/library/library_controller.dart';
 import '../../features/lyrics/lyrics_view.dart';
+import '../playlists/playlist_picker.dart';
 import '../../widgets/common/app_back_button.dart';
 import '../../widgets/vinyl_player/vinyl_player.dart';
 
@@ -282,15 +283,24 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                       icon: const Icon(Icons.lyrics_outlined),
                       onPressed: () => context.push('/lyrics-search'),
                     ),
-                    if (item.id.isEmpty)
-                      IconButton(
-                        tooltip: '最小化',
-                        icon: const Icon(Icons.more_horiz),
-                        onPressed: () => _toast(context, '更多操作'),
-                      ),
                     IconButton(
-                      icon: const Icon(Icons.more_horiz),
-                      onPressed: () => _toast(context, '更多操作'),
+                      tooltip: '加入歌单',
+                      icon: const Icon(Icons.playlist_add),
+                      onPressed: () {
+                        final songId = int.tryParse(item.id);
+                        if (songId == null || songId <= 0) {
+                          _toast(context, '仅音乐库歌曲可加入歌单');
+                          return;
+                        }
+                        showPlaylistPicker(
+                          context,
+                          ref,
+                          songId: songId,
+                          title: item.title,
+                          artist: item.artist,
+                          album: item.album,
+                        );
+                      },
                     ),
                   ],
                 ),

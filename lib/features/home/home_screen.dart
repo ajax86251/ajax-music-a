@@ -527,8 +527,6 @@ class _QuickItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final song = recentSong;
-    final artworkPath = song?.artworkPath;
-    final hasRecentArtwork = artworkPath != null && artworkPath.isNotEmpty;
 
     return Material(
       color: scheme.surfaceContainerHighest,
@@ -545,10 +543,10 @@ class _QuickItem extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            if (hasRecentArtwork)
+            if (song != null)
               AlbumArt(
-                seed: song!.album.isEmpty ? song.title : song.album,
-                artworkPath: artworkPath,
+                seed: song.album.isEmpty ? song.title : song.album,
+                artworkPath: song.artworkPath,
                 size: 44,
                 borderRadius: 14,
               )

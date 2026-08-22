@@ -94,8 +94,30 @@ class Lyrics extends Table {
       boolean().withDefault(const Constant(false))();
 }
 
+/// 网络封面缓存状态（本地优先、网络兜底）
+///
+/// cache_key 由「Artist + Title + Album + 时长分段」生成并全局唯一，
+/// 文件路径变化不会导致同一首歌曲重复下载。
+class CoverCache extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get cacheKey => text().unique()();
+
+  /// ok | not_found | failed
+  TextColumn get status => text()();
+  TextColumn get filePath => text().nullable()();
+  DateTimeColumn get updatedAt => dateTime()();
+}
+
 @DriftDatabase(
-  tables: [Songs, Folders, Playlists, PlaylistSongs, PlaybackHistory, Lyrics],
+  tables: [
+    Songs,
+    Folders,
+    Playlists,
+    PlaylistSongs,
+    PlaybackHistory,
+    Lyrics,
+    CoverCache,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
@@ -104,7 +126,7 @@ class AppDatabase extends _$AppDatabase {
   static AppDatabase open() => AppDatabase(driftDatabase(name: 'ajax_music'));
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -117,6 +139,11 @@ class AppDatabase extends _$AppDatabase {
       await customStatement(
         'CREATE INDEX idx_songs_file_name ON songs(file_name);',
       );
+    },
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.createTable(coverCache);
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');

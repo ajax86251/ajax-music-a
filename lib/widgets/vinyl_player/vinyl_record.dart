@@ -10,7 +10,7 @@ import '../common/album_art.dart';
 /// - 盘面：径向渐变底色（非纯黑），带轻微暖色
 /// - 密纹：等距沟槽（明暗交替）+ 随盘旋转的 Sweep 高光（贴合物面反光）
 /// - 边缘：静态受光高亮环（顶部亮、底部暗，光源固定）
-/// - 标签：白色金属环 + 专辑封面 + 中心孔（带孔影）
+/// - 内侧圆：只保留一圈，直接以专辑封面填充（无封面时用渐变占位）
 /// - 地面投影：盘下柔和阴影
 class VinylRecord extends StatelessWidget {
   const VinylRecord({
@@ -32,7 +32,6 @@ class VinylRecord extends StatelessWidget {
   Widget build(BuildContext context) {
     // 真实唱片标签约占盘面直径 34%（留出宽阔沟槽带）
     final labelD = size * 0.34;
-    final artD = labelD * 0.78;
     return SizedBox(
       width: size,
       height: size,
@@ -56,21 +55,12 @@ class VinylRecord extends StatelessWidget {
                       ),
                     ),
                   ),
-                  // 标签金属环
+                  // 内侧圆：直接以封面填充（无封面时 AlbumArt 自动用渐变色+首字占位）
                   Container(
-                    width: labelD + size * 0.024,
-                    height: labelD + size * 0.024,
+                    width: labelD,
+                    height: labelD,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      gradient: SweepGradient(
-                        colors: [
-                          Colors.white.withValues(alpha: 0.95),
-                          const Color(0xFFB9BDC6),
-                          Colors.white.withValues(alpha: 0.9),
-                          const Color(0xFF8E929C),
-                          Colors.white.withValues(alpha: 0.95),
-                        ],
-                      ),
                       boxShadow: [
                         BoxShadow(
                           color: Colors.black.withValues(alpha: 0.45),
@@ -79,46 +69,14 @@ class VinylRecord extends StatelessWidget {
                         ),
                       ],
                     ),
-                  ),
-                  // 专辑封面（居中小圆，随盘旋转）
-                  Container(
-                    width: artD + size * 0.014,
-                    height: artD + size * 0.014,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Colors.white.withValues(alpha: 0.92),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.35),
-                          blurRadius: size * 0.03,
-                          spreadRadius: -size * 0.006,
-                        ),
-                      ],
-                    ),
-                    padding: EdgeInsets.all(size * 0.007),
                     child: ClipOval(
                       child: AlbumArt(
                         seed: albumName,
                         artworkPath: artworkPath,
-                        size: artD,
-                        borderRadius: artD / 2,
-                        fontSize: artD * 0.34,
+                        size: labelD,
+                        borderRadius: labelD / 2,
+                        fontSize: labelD * 0.34,
                       ),
-                    ),
-                  ),
-                  // 中心孔（带孔影）
-                  Container(
-                    width: size * 0.045,
-                    height: size * 0.045,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: const Color(0xFF07070A),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.8),
-                          blurRadius: 1.5,
-                        ),
-                      ],
                     ),
                   ),
                 ],

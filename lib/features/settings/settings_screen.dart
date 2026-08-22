@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/constants/app_colors.dart';
 import '../library/library_controller.dart';
+import 'eq_presets.dart';
 import 'settings_controller.dart';
 
 /// 设置（claude.md §22 主题 + 播放/歌词开关 + 音乐库入口）
@@ -149,6 +150,55 @@ class SettingsScreen extends ConsumerWidget {
             ],
           ),
 
+          _GroupTitle('音效'),
+          _SettingCard(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.equalizer, size: 20, color: scheme.primary),
+                        const SizedBox(width: 10),
+                        const Text(
+                          '均衡器预设',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '人声增强 / 流行 / 古典 等，仅 Android 生效',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: List.generate(eqPresets.length, (i) {
+                        final selected = settings.eqPreset == i;
+                        return ChoiceChip(
+                          label: Text(eqPresets[i].name),
+                          selected: selected,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (_) => ctrl.setEqPreset(i),
+                        );
+                      }),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+
           _GroupTitle('歌词'),
           _SettingCard(
             children: [
@@ -162,8 +212,8 @@ class SettingsScreen extends ConsumerWidget {
               _NavRow(
                 icon: Icons.edit_note,
                 title: '歌词来源优先级',
-                sub: '本地 LRC > 网络搜索 > 手动保存',
-                onTap: () => _toast(context, '本地 LRC > 网络搜索 > 手动保存'),
+                sub: '本地 LRC > 手动选择 > 网络搜索',
+                onTap: () => _toast(context, '本地 LRC > 手动选择 > 网络搜索'),
               ),
             ],
           ),
@@ -188,6 +238,20 @@ class SettingsScreen extends ConsumerWidget {
                 title: '重新扫描全部',
                 sub: '增量扫描，不重建索引',
                 onTap: () => _toast(context, 'Phase 2 实现'),
+              ),
+              _NavRow(
+                icon: Icons.image_search_outlined,
+                title: '重新搜索封面',
+                sub: '重新尝试获取缺失的网络封面',
+                onTap: () async {
+                  _toast(context, '正在搜索封面…', duration: const Duration(seconds: 2));
+                  await ref
+                      .read(libraryActionsProvider)
+                      .fetchMissingCovers(forceRetry: true);
+                  if (context.mounted) {
+                    _toast(context, '封面搜索已完成');
+                  }
+                },
               ),
             ],
           ),
@@ -243,11 +307,15 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
-  void _toast(BuildContext context, String msg) {
+  void _toast(
+    BuildContext context,
+    String msg, {
+    Duration duration = const Duration(seconds: 1),
+  }) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(content: Text(msg), duration: const Duration(seconds: 1)),
+        SnackBar(content: Text(msg), duration: duration),
       );
   }
 }

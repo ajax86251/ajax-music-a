@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'router.dart';
 import 'theme/app_theme.dart';
 import '../audio/audio_controller.dart';
+import '../features/library/library_controller.dart';
 import '../features/settings/settings_controller.dart';
 
 /// 应用根组件（claude.md §25 app/app.dart）
@@ -22,6 +23,11 @@ class _AjaxMusicAppState extends ConsumerState<AjaxMusicApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // 启动后后台补一次缺失封面（缓存状态会阻止重复请求：
+    // 已下载 / 未找到 / 失败都有对应重试策略）
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(ref.read(libraryActionsProvider).fetchMissingCovers());
+    });
   }
 
   @override

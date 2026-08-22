@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app/theme/app_theme.dart';
+import 'eq_presets.dart';
 
 /// 设置项（claude.md §22 主题 + 播放/歌词开关）
 class SettingsState {
@@ -14,6 +15,7 @@ class SettingsState {
     this.earphoneControl = true,
     this.fade = false,
     this.autoLyric = true,
+    this.eqPreset = 0,
   });
 
   final AppThemeMode themeMode;
@@ -22,6 +24,7 @@ class SettingsState {
   final bool earphoneControl;
   final bool fade;
   final bool autoLyric;
+  final int eqPreset;
 
   SettingsState copyWith({
     AppThemeMode? themeMode,
@@ -30,6 +33,7 @@ class SettingsState {
     bool? earphoneControl,
     bool? fade,
     bool? autoLyric,
+    int? eqPreset,
   }) {
     return SettingsState(
       themeMode: themeMode ?? this.themeMode,
@@ -38,6 +42,7 @@ class SettingsState {
       earphoneControl: earphoneControl ?? this.earphoneControl,
       fade: fade ?? this.fade,
       autoLyric: autoLyric ?? this.autoLyric,
+      eqPreset: eqPreset ?? this.eqPreset,
     );
   }
 
@@ -54,6 +59,7 @@ class SettingsController extends Notifier<SettingsState> {
   static const _keyEarphone = 'settings.earphoneControl';
   static const _keyFade = 'settings.fade';
   static const _keyAutoLyric = 'settings.autoLyric';
+  static const _keyEqPreset = 'settings.eqPreset';
 
   @override
   SettingsState build() {
@@ -77,6 +83,7 @@ class SettingsController extends Notifier<SettingsState> {
       fade: prefs.getBool(_keyFade) ?? SettingsState.initial.fade,
       autoLyric:
           prefs.getBool(_keyAutoLyric) ?? SettingsState.initial.autoLyric,
+      eqPreset: prefs.getInt(_keyEqPreset) ?? SettingsState.initial.eqPreset,
     );
   }
 
@@ -88,10 +95,18 @@ class SettingsController extends Notifier<SettingsState> {
     await prefs.setBool(_keyEarphone, state.earphoneControl);
     await prefs.setBool(_keyFade, state.fade);
     await prefs.setBool(_keyAutoLyric, state.autoLyric);
+    await prefs.setInt(_keyEqPreset, state.eqPreset);
   }
 
   Future<void> setTheme(AppThemeMode mode) async {
     state = state.copyWith(themeMode: mode);
+    await _save();
+  }
+
+  Future<void> setEqPreset(int index) async {
+    final i = index.clamp(0, eqPresets.length - 1);
+    if (i == state.eqPreset) return;
+    state = state.copyWith(eqPreset: i);
     await _save();
   }
 

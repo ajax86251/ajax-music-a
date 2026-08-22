@@ -60,5 +60,26 @@ void main() {
       expect(doc.indexAt(const Duration(seconds: 5)), 1);
       expect(doc.indexAt(const Duration(seconds: 99)), 2);
     });
+
+    test('纯文本歌词按时长均分时间轴', () {
+      final doc = LrcParser.parse('第一句\n第二句\n第三句\n第四句');
+      expect(doc.synced, isFalse);
+      final timed = distributePlainText(
+        doc,
+        const Duration(seconds: 40),
+      );
+      expect(timed.lines.length, 4);
+      expect(timed.lines[0].timestamp, Duration.zero);
+      expect(timed.lines[1].timestamp, const Duration(seconds: 10));
+      expect(timed.lines[3].timestamp, const Duration(seconds: 30));
+      expect(timed.lines.map((l) => l.text), contains('第二句'));
+    });
+
+    test('已同步歌词不会被均分覆盖', () {
+      const lrc = '[00:01.00]a\n[00:05.00]b';
+      final doc = LrcParser.parse(lrc);
+      final timed = distributePlainText(doc, const Duration(seconds: 60));
+      expect(timed, same(doc));
+    });
   });
 }

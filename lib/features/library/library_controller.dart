@@ -1,10 +1,15 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/services/cover_art_service.dart';
 import '../../core/services/saf_service.dart';
 import '../../audio/audio_controller.dart';
 import '../../data/data_providers.dart';
 import '../../data/database/app_database.dart';
 import '../../data/repositories/library_repository.dart';
+import '../../data/repositories/cover_art_cache.dart';
 
 /// 文件夹列表
 final foldersProvider = FutureProvider<List<Folder>>(
@@ -72,6 +77,7 @@ class LibraryActions {
   LibraryActions(this._ref);
 
   final Ref _ref;
+  bool _coverFetchRunning = false;
 
   Future<({Folder? folder, ScanSummary? summary})> addFolder() async {
     final picked = await SafService().pickMusicFolder();
@@ -82,6 +88,7 @@ class LibraryActions {
     final folder = await repo.addFolder(picked.uri, picked.name);
     final summary = await repo.scanFolder(folder.id);
     _refresh();
+    unawaited(fetchMissingCovers());
     return (folder: folder, summary: summary);
   }
 
@@ -90,6 +97,7 @@ class LibraryActions {
         .read(libraryRepositoryProvider)
         .scanFolder(folderId);
     _refresh();
+    unawaited(fetchMissingCovers());
     return summary;
   }
 
@@ -134,6 +142,117 @@ class LibraryActions {
         .read(libraryRepositoryProvider)
         .removeSongFromPlaylist(playlistId, songId);
     _refresh();
+  }
+
+  /// 后台获取缺失封面（内嵌 / 同目录封面都没有时，网络兜底）。
+  /// 队列 + 限流 + 缓存优先，失败静默，绝不阻塞扫描、列表显示与播放。
+  Future<void> fetchMissingCovers({bool forceRetry = false}) async {
+    if (_coverFetchRunning) return;
+    _coverFetchRunning = true;
+    final repo = _ref.read(libraryRepositoryProvider);
+    final service = _ref.read(coverArtServiceProvider);
+    final cache = _ref.read(coverArtCacheProvider);
+    try {
+      final songs = await repo.songsWithoutArtwork();
+      if (songs.isEmpty) return;
+
+      final cacheRows = await repo.allCoverCache();
+      final cacheByKey = {for (final c in cacheRows) c.cacheKey: c};
+      final now = DateTime.now();
+
+      // 按 cache_key 分组（同一首歌 / 移动过的文件共享同一 key），
+      // 并应用缓存命中 / "未找到" / "失败" 的重试策略
+      final groups = <String, List<Song>>{};
+      for (final song in songs) {
+        final key = cache.coverCacheKeyFor(song);
+        final row = cacheByKey[key];
+        if (row == null) {
+          groups.putIfAbsent(key, () => []).add(song);
+          continue;
+        }
+        if (row.status == CoverArtStatus.ok) {
+          final path = row.filePath;
+          if (path != null && File(path).existsSync()) {
+            await repo.setSongArtwork(song.id, path);
+          } else {
+            // 缓存文件丢失：重新获取
+            groups.putIfAbsent(key, () => []).add(song);
+          }
+        } else if (row.status == CoverArtStatus.notFound) {
+          if (forceRetry || now.difference(row.updatedAt) > cache.notFoundRetry) {
+            groups.putIfAbsent(key, () => []).add(song);
+          }
+        } else if (row.status == CoverArtStatus.failed) {
+          if (forceRetry || now.difference(row.updatedAt) > cache.failedRetry) {
+            groups.putIfAbsent(key, () => []).add(song);
+          }
+        }
+      }
+      if (groups.isEmpty) return;
+
+      final entries = groups.entries.toList();
+      var next = 0;
+      var processed = 0;
+      Future<void> worker() async {
+        while (true) {
+          final i = next++;
+          if (i >= entries.length) return;
+          await _fetchCoverGroup(
+            entries[i].key,
+            entries[i].value,
+            repo: repo,
+            service: service,
+            cache: cache,
+          );
+          processed++;
+          // 分批刷新 UI，避免每首歌都重建列表
+          if (processed % 3 == 0 || processed == entries.length) {
+            _refresh();
+          }
+        }
+      }
+      await Future.wait([worker(), worker()]);
+    } catch (_) {
+      // 封面获取是纯兜底，任何异常都不影响现有功能
+    } finally {
+      _coverFetchRunning = false;
+    }
+  }
+
+  Future<void> _fetchCoverGroup(
+    String key,
+    List<Song> songs, {
+    required LibraryRepository repo,
+    required CoverArtService service,
+    required CoverArtCache cache,
+  }) async {
+    final first = songs.first;
+    try {
+      final result = await service.fetchCover(
+        title: first.title.isEmpty ? first.fileName : first.title,
+        artist: first.artist,
+        album: first.album.isEmpty ? null : first.album,
+        durationMs: first.durationMs,
+      );
+      if (result == null) {
+        await repo.saveCoverCache(
+          cacheKey: key,
+          status: CoverArtStatus.notFound,
+        );
+        return;
+      }
+      final file = await cache.saveCover(key, result.bytes);
+      await repo.saveCoverCache(
+        cacheKey: key,
+        status: CoverArtStatus.ok,
+        filePath: file.path,
+      );
+      for (final s in songs) {
+        await repo.setSongArtwork(s.id, file.path);
+      }
+    } catch (_) {
+      await repo.saveCoverCache(cacheKey: key, status: CoverArtStatus.failed);
+    }
   }
 
   void _refresh() {

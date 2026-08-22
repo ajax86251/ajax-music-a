@@ -64,7 +64,7 @@ class LrcLibLyricsSource implements LyricsSource {
     final uri = Uri.parse('$_base/search').replace(
       queryParameters: {
         'track_name': title,
-        'artist_name': artist,
+        if (artist.trim().isNotEmpty) 'artist_name': artist.trim(),
         if (album != null && album.trim().isNotEmpty)
           'album_name': album.trim(),
         if (durationSeconds != null && durationSeconds > 0)
@@ -101,7 +101,7 @@ class LrcLibLyricsSource implements LyricsSource {
     final exactUri = Uri.parse('$_base/get').replace(
       queryParameters: {
         'track_name': title,
-        'artist_name': artist,
+        if (artist.trim().isNotEmpty) 'artist_name': artist.trim(),
         if (album != null && album.trim().isNotEmpty)
           'album_name': album.trim(),
         if (durationSeconds != null && durationSeconds > 0)
@@ -146,6 +146,7 @@ class LyricsOvhSource implements LyricsSource {
     String? album,
     int? durationSeconds,
   }) async {
+    if (title.trim().isEmpty || artist.trim().isEmpty) return const [];
     final uri = Uri.parse(
       'https://api.lyrics.ovh/v1/${Uri.encodeComponent(artist)}/${Uri.encodeComponent(title)}',
     );

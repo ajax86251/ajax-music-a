@@ -166,6 +166,7 @@ class _AlbumsTab extends ConsumerWidget {
                     aspectRatio: 1,
                     child: AlbumArt(
                       seed: a.name,
+                      artworkPath: a.artworkPath,
                       size: double.infinity,
                       borderRadius: 16,
                       fontSize: 46,

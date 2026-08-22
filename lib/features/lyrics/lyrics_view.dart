@@ -4,10 +4,15 @@ import 'package:go_router/go_router.dart';
 
 import '../../audio/audio_controller.dart';
 import '../../features/settings/settings_controller.dart';
+import 'lrc_parser.dart';
 import 'lyrics_controller.dart';
+import 'lyrics_fallback.dart';
 
 /// 滚动歌词视图（claude.md §14：根据 Audio Position 实时高亮 + 自动滚动）
 /// 仅本视图订阅 positionStream（claude.md §33）。
+///
+/// 参考 Windows 版歌词逻辑：本地 .lrc / 内嵌 / 网络都没有真实歌词时，
+/// 用「占位歌词」兜底，保证歌词面板始终有内容可滚动。
 class LyricsView extends ConsumerStatefulWidget {
   const LyricsView({super.key, required this.songId});
 
@@ -21,6 +26,7 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
   static const double _lineHeight = 48;
   final ScrollController _scroll = ScrollController();
   int _lastActive = -1;
+  List<LyricLine>? _renderedLines;
   bool _autoFetching = false;
   int? _autoFetchedFor;
 
@@ -32,7 +38,10 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
 
   void _scrollTo(int index) {
     if (index < 0 || !_scroll.hasClients) return;
+    // 与 ListView 的上下留白保持一致（36% 屏高），否则高亮行会停在中心下方
+    final topPadding = MediaQuery.of(context).size.height * 0.36;
     final target =
+        topPadding +
         (index * _lineHeight) -
         (_scroll.position.viewportDimension / 2) +
         (_lineHeight / 2);
@@ -46,7 +55,7 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
   Future<void> _autoFetch() async {
     final item = ref.read(playerControllerProvider).current;
     final songId = int.tryParse(item?.id ?? '');
-    if (item == null || songId == null) {
+    if (item == null || songId == null || songId != widget.songId) {
       setState(() => _autoFetching = false);
       return;
     }
@@ -61,17 +70,29 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
         );
     if (!mounted) return;
     setState(() => _autoFetching = false);
-    // ok=true 时 lyricsProvider 已被 invalidate，自动重建显示歌词
+    // ok=true 时 lyricsProvider 已被 invalidate，自动重建显示歌词；
+    // 失败时下方展示占位歌词兜底
+  }
+
+  int _indexAt(List<LyricLine> lines, Duration position) {
+    var idx = -1;
+    for (var i = 0; i < lines.length; i++) {
+      if (position >= lines[i].timestamp) {
+        idx = i;
+      } else {
+        break;
+      }
+    }
+    return idx;
   }
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final doc = ref.watch(lyricsProvider(widget.songId));
 
     return doc.when(
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => _EmptyLyrics(onSearch: _goSearch),
+      error: (e, _) => _buildFallback(),
       data: (d) {
         if (d == null || d.isEmpty) {
           // 自动搜索（设置中可关闭）：仅在未尝试过时触发一次
@@ -84,137 +105,123 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
           if (_autoFetching) {
             return const Center(child: CircularProgressIndicator());
           }
-          return _EmptyLyrics(onSearch: _goSearch);
+          // 自动搜索已尝试仍无歌词（或设置关闭自动搜索）→ 占位歌词兜底
+          return _buildFallback();
         }
-
-        // 纯文本歌词（无时间轴）：静态展示，不逐句高亮/滚动
-        if (!d.synced) {
-          return Column(
-            children: [
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 24,
-                    horizontal: 24,
-                  ),
-                  itemCount: d.lines.length,
-                  itemBuilder: (context, i) => Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Text(
-                      d.lines[i].text,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 15,
-                        height: 1.6,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Text(
-                  '纯文本歌词（无时间轴），无法逐句同步',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
-                  ),
-                ),
-              ),
-            ],
-          );
-        }
-
-        final handler = ref.watch(audioHandlerProvider);
-        return StreamBuilder<Duration>(
-          stream: handler.positionStream,
-          builder: (context, snap) {
-            final active = d.indexAt(snap.data ?? Duration.zero);
-            if (active != _lastActive) {
-              _lastActive = active;
-              WidgetsBinding.instance.addPostFrameCallback(
-                (_) => _scrollTo(active),
-              );
-            }
-            return ListView.builder(
-              controller: _scroll,
-              itemExtent: _lineHeight,
-              padding: EdgeInsets.symmetric(
-                vertical: MediaQuery.of(context).size.height * 0.36,
-              ),
-              itemCount: d.lines.length,
-              itemBuilder: (context, i) {
-                final isActive = i == active;
-                return AnimatedDefaultTextStyle(
-                  duration: const Duration(milliseconds: 220),
-                  style: TextStyle(
-                    fontSize: isActive ? 17.5 : 15,
-                    fontWeight: isActive ? FontWeight.w700 : FontWeight.w400,
-                    color: isActive ? scheme.primary : scheme.onSurfaceVariant,
-                  ),
-                  child: Text(
-                    d.lines[i].text.isEmpty ? '…' : d.lines[i].text,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                );
-              },
-            );
-          },
+        return _buildTimed(
+          lines: d.lines,
+          hint: _sourceHint(d),
         );
       },
     );
   }
 
-  void _goSearch() => context.push('/lyrics-search');
-}
+  String? _sourceHint(LrcDocument d) => switch (d.source) {
+    'local' => '本地歌词',
+    'tag' => '内嵌歌词',
+    'manual' => '手动选择的歌词',
+    _ => d.synced ? null : '纯文本歌词（按时长均分）',
+  };
 
-class _EmptyLyrics extends StatelessWidget {
-  const _EmptyLyrics({required this.onSearch});
-
-  final VoidCallback onSearch;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.lyrics_outlined,
-            size: 44,
-            color: scheme.onSurfaceVariant.withValues(alpha: 0.5),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            '暂无歌词',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '点击下方按钮搜索，或检查音频同目录\n是否有同名 .lrc 文件',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              color: scheme.onSurfaceVariant,
-              height: 1.7,
-            ),
-          ),
-          const SizedBox(height: 14),
-          FilledButton.tonalIcon(
-            onPressed: onSearch,
-            icon: const Icon(Icons.search, size: 18),
-            label: const Text('搜索歌词'),
-          ),
-        ],
-      ),
+  Widget _buildFallback() {
+    final item = ref.read(playerControllerProvider).current;
+    final lines = buildFallbackLyricLines(
+      title: item?.title ?? '',
+      artist: item?.artist ?? '',
+      album: item?.album ?? '',
+      durationMs: item?.duration.inMilliseconds ?? 0,
+      seed: widget.songId,
+    );
+    return _buildTimed(
+      lines: lines,
+      hint: '未找到歌词 · 以下为占位歌词',
+      onAction: _goSearch,
     );
   }
+
+  Widget _buildTimed({
+    required List<LyricLine> lines,
+    String? hint,
+    VoidCallback? onAction,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final handler = ref.watch(audioHandlerProvider);
+    if (_renderedLines != lines) {
+      _renderedLines = lines;
+      _lastActive = -1;
+    }
+
+    return Column(
+      children: [
+        Expanded(
+          child: StreamBuilder<Duration>(
+            stream: handler.positionStream,
+            builder: (context, snap) {
+              final active = _indexAt(lines, snap.data ?? Duration.zero);
+              if (active != _lastActive) {
+                _lastActive = active;
+                WidgetsBinding.instance.addPostFrameCallback(
+                  (_) => _scrollTo(active),
+                );
+              }
+              return ListView.builder(
+                controller: _scroll,
+                itemExtent: _lineHeight,
+                padding: EdgeInsets.symmetric(
+                  vertical: MediaQuery.of(context).size.height * 0.36,
+                ),
+                itemCount: lines.length,
+                itemBuilder: (context, i) {
+                  final isActive = i == active;
+                  return AnimatedDefaultTextStyle(
+                    duration: const Duration(milliseconds: 220),
+                    style: TextStyle(
+                      fontSize: isActive ? 17.5 : 15,
+                      fontWeight: isActive
+                          ? FontWeight.w700
+                          : FontWeight.w400,
+                      color: isActive ? scheme.primary : scheme.onSurfaceVariant,
+                    ),
+                    child: Text(
+                      lines[i].text.isEmpty ? '…' : lines[i].text,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+        if (hint != null || onAction != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              children: [
+                if (onAction != null)
+                  FilledButton.tonalIcon(
+                    onPressed: onAction,
+                    icon: const Icon(Icons.search, size: 16),
+                    label: const Text('搜索歌词'),
+                  ),
+                if (hint != null)
+                  Text(
+                    hint,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  void _goSearch() => context.push('/lyrics-search');
 }

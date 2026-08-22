@@ -5,6 +5,8 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/data_providers.dart';
+import '../features/library/library_controller.dart';
+import '../features/lyrics/lyrics_controller.dart';
 import '../features/settings/settings_controller.dart';
 import 'audio_handler.dart';
 import 'audio_state.dart';
@@ -56,6 +58,12 @@ class PlayerController extends Notifier<PlayerState> {
       }
     });
     ref.onDispose(sub.cancel);
+    // 音效预设：设置恢复完成或用户切换时应用到均衡器（Android）
+    ref.listen<SettingsState>(settingsControllerProvider, (prev, next) {
+      if (prev?.eqPreset != next.eqPreset) {
+        unawaited(_handler.applyEqPreset(next.eqPreset));
+      }
+    });
     return PlayerState.empty;
   }
 
@@ -74,14 +82,16 @@ class PlayerController extends Notifier<PlayerState> {
       fadeTransition: false,
     );
     // 真实开始播放后才计数（claude.md §30）
-    _recordPlayed(state.current);
+    await _recordPlayed(state.current);
+    _prefetchLyrics();
   }
 
   Future<void> playAt(int index) async {
     if (index < 0 || index >= state.queue.length) return;
     await _savePosition();
     await _startIndex(index, restorePosition: true, fadeTransition: true);
-    _recordPlayed(state.current);
+    await _recordPlayed(state.current);
+    _prefetchLyrics();
   }
 
   Future<void> togglePlay() async {
@@ -112,7 +122,8 @@ class PlayerController extends Notifier<PlayerState> {
     }
     await _savePosition();
     await _startIndex(n, restorePosition: false, fadeTransition: true);
-    _recordPlayed(state.current);
+    await _recordPlayed(state.current);
+    _prefetchLyrics();
   }
 
   Future<void> previous() async {
@@ -120,7 +131,8 @@ class PlayerController extends Notifier<PlayerState> {
     if (n == null) return;
     await _savePosition();
     await _startIndex(n, restorePosition: false, fadeTransition: true);
-    _recordPlayed(state.current);
+    await _recordPlayed(state.current);
+    _prefetchLyrics();
   }
 
   Future<void> seek(Duration position) async {
@@ -286,10 +298,28 @@ class PlayerController extends Notifier<PlayerState> {
   }
 
   /// 播放计数与最近播放记录（claude.md §30：真实开始播放后写入）
-  void _recordPlayed(PlayableItem? item) {
+  Future<void> _recordPlayed(PlayableItem? item) async {
     if (item == null) return;
     final songId = int.tryParse(item.id);
     if (songId == null || songId <= 0) return; // 非音乐库条目
-    unawaited(ref.read(libraryRepositoryProvider).recordPlayback(songId));
+    try {
+      await ref.read(libraryRepositoryProvider).recordPlayback(songId);
+      // 等待最新查询完成，避免首次启动时已在进行中的空查询覆盖这次记录。
+      ref.invalidate(recentProvider);
+      await ref.read(recentProvider.future);
+      ref.invalidate(libraryStatsProvider);
+    } catch (_) {
+      // 播放记录失败不影响播放本身；下次播放仍可再次尝试记录。
+    }
+  }
+
+  /// 后台预取接下来几首歌的歌词（参考 Windows 版：播放时静默预取，
+  /// 已有歌词或关闭自动搜索时由 LyricsActions.prefetch 自行跳过）
+  void _prefetchLyrics() {
+    final q = state.queue;
+    final nextStart = state.index + 1;
+    if (nextStart >= q.length) return;
+    final next = q.sublist(nextStart, min(nextStart + 3, q.length));
+    unawaited(ref.read(lyricsActionsProvider).prefetch(next));
   }
 }

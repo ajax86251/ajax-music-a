@@ -17,6 +17,7 @@ class ScannedAudio {
     this.durationMs = 0,
     this.artwork,
     this.lrcUri,
+    this.embeddedLyrics,
     this.metadataError,
   });
 
@@ -37,6 +38,9 @@ class ScannedAudio {
   /// 同目录同名 .lrc 边车文件 URI（claude.md §13.3）
   final String? lrcUri;
 
+  /// 尽力提取的内嵌歌词文本（MP3 USLT / ID3v1 / FLAC LYRICS，可能为 null）
+  final String? embeddedLyrics;
+
   /// 原生扫描时的元数据读取异常（用于表层提示）
   final String? metadataError;
 
@@ -55,6 +59,7 @@ class ScannedAudio {
     durationMs: (m['durationMs'] as num?)?.toInt() ?? 0,
     artwork: m['artwork'] as Uint8List?,
     lrcUri: m['lrcUri'] as String?,
+    embeddedLyrics: m['embeddedLyrics'] as String?,
     metadataError: m['metadataError'] as String?,
   );
 }

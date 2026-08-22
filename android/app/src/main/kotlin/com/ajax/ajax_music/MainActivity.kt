@@ -8,6 +8,11 @@ import androidx.documentfile.provider.DocumentFile
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.nio.charset.Charset
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 import java.util.concurrent.Executors
 
 /**
@@ -22,6 +27,13 @@ class MainActivity : AudioServiceActivity() {
     private val executor = Executors.newSingleThreadExecutor()
 
     private val audioExtensions = setOf("mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "aiff")
+
+    /** 同目录常见封面文件名（内嵌封面缺失时的兜底，大小写不敏感） */
+    private val coverNames = setOf(
+        "cover.jpg", "cover.png", "folder.jpg", "folder.png",
+        "album.jpg", "album.png", "front.jpg", "front.png",
+        "albumart.jpg", "albumart.png", "封面.jpg", "封面.png"
+    )
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -147,10 +159,12 @@ class MainActivity : AudioServiceActivity() {
             "size" to file.length(),
             "lastModified" to file.lastModified(),
         )
-        // 同目录同名 .lrc 边车歌词（claude.md §13.3）
+        // 同目录同名 .lrc 边车歌词（claude.md §13.3，扩展名大小写不敏感）
         val baseName = file.name?.substringBeforeLast('.') ?: ""
-        val lrc = dir.findFile("$baseName.lrc")
-        if (lrc != null && lrc.isFile) map["lrcUri"] = lrc.uri.toString()
+        val lrc = dir.listFiles().firstOrNull { f ->
+            f.isFile && f.name?.equals("$baseName.lrc", ignoreCase = true) == true
+        }
+        if (lrc != null) map["lrcUri"] = lrc.uri.toString()
         try {
             retriever.setDataSource(this, file.uri)
             map["title"] = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
@@ -167,7 +181,10 @@ class MainActivity : AudioServiceActivity() {
             map["durationMs"] =
                 retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                     ?.toLongOrNull() ?: 0L
-            map["artwork"] = retriever.embeddedPicture
+            map["artwork"] = retriever.embeddedPicture ?: findFolderCover(dir)
+            // 内嵌歌词（尽力提取，任何失败都静默忽略，不影响扫描）
+            val embeddedLyrics = extractEmbeddedLyrics(file.uri, file.name ?: "")
+            if (!embeddedLyrics.isNullOrBlank()) map["embeddedLyrics"] = embeddedLyrics
         } catch (e: Exception) {
             // 单文件读取失败不影响整体扫描（claude.md §32）
             map["metadataError"] = e.message ?: e.javaClass.simpleName
@@ -183,16 +200,294 @@ class MainActivity : AudioServiceActivity() {
             val stream = contentResolver.openInputStream(uri) ?: return null
             stream.use { s ->
                 val bytes = s.readBytes()
-                if (bytes.size > MAX_TEXT_BYTES) null else String(bytes, Charsets.UTF_8)
+                if (bytes.size > MAX_TEXT_BYTES) null else decodeLyricsText(bytes)
             }
         } catch (_: Exception) {
             null
         }
     }
 
+    /** 歌词文本解码：优先 UTF-8（含 BOM），失败时回退 GBK，兼容常见中文 .lrc */
+    private fun decodeLyricsText(bytes: ByteArray): String {
+        if (bytes.size >= 3 &&
+            bytes[0] == 0xEF.toByte() &&
+            bytes[1] == 0xBB.toByte() &&
+            bytes[2] == 0xBF.toByte()
+        ) {
+            return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+        }
+        return try {
+            val decoder = Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+            decoder.decode(ByteBuffer.wrap(bytes)).toString()
+        } catch (_: CharacterCodingException) {
+            try {
+                String(bytes, Charset.forName("GBK"))
+            } catch (_: Exception) {
+                String(bytes, Charsets.UTF_8)
+            }
+        }
+    }
+
+    /** 读取文件开头最多 maxBytes 字节（内嵌歌词解析用） */
+    private fun readHead(uri: Uri, maxBytes: Int): ByteArray? {
+        return try {
+            val afd = contentResolver.openAssetFileDescriptor(uri, "r") ?: return null
+            afd.use { d ->
+                FileInputStream(d.fileDescriptor).use { input ->
+                    val buf = ByteArray(maxBytes)
+                    var off = 0
+                    while (off < maxBytes) {
+                        val n = input.read(buf, off, maxBytes - off)
+                        if (n < 0) break
+                        off += n
+                    }
+                    buf.copyOf(off)
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** 读取文件末尾最多 tailBytes 字节（ID3v1 歌词解析用） */
+    private fun readTail(uri: Uri, tailBytes: Int): ByteArray? {
+        return try {
+            val afd = contentResolver.openAssetFileDescriptor(uri, "r") ?: return null
+            afd.use { d ->
+                val length = d.length
+                if (length <= 0) return null
+                val start = maxOf(0, length - tailBytes)
+                FileInputStream(d.fileDescriptor).use { input ->
+                    input.skip(start)
+                    val buf = ByteArray((length - start).toInt())
+                    var off = 0
+                    while (off < buf.size) {
+                        val n = input.read(buf, off, buf.size - off)
+                        if (n < 0) break
+                        off += n
+                    }
+                    buf.copyOf(off)
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** 同目录封面文件兜底：常见 cover/folder/album/front/封面 文件名（jpg/png） */
+    private fun findFolderCover(dir: DocumentFile): ByteArray? {
+        return try {
+            val cover = dir.listFiles().firstOrNull { f ->
+                f.isFile && f.name?.lowercase() in coverNames
+            } ?: return null
+            val stream = contentResolver.openInputStream(cover.uri) ?: return null
+            stream.use { s ->
+                val bytes = s.readBytes()
+                if (bytes.size > MAX_COVER_BYTES) null else bytes
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * 尽力提取内嵌歌词：
+     * - MP3：ID3v2 USLT/ULT 帧 + ID3v1 LYRICS 兜底
+     * - FLAC：Vorbis Comment 的 LYRICS 字段
+     * 其余格式暂不支持；任何失败都返回 null。
+     */
+    private fun extractEmbeddedLyrics(uri: Uri, fileName: String): String? {
+        return try {
+            val lower = fileName.lowercase()
+            when {
+                lower.endsWith(".mp3") ->
+                    readHead(uri, 512 * 1024)?.let { extractId3v2Lyrics(it) }
+                        ?: readTail(uri, 128)?.let { extractId3v1Lyrics(it) }
+
+                lower.endsWith(".flac") ->
+                    readHead(uri, 1024 * 1024)?.let { extractFlacLyrics(it) }
+
+                else -> null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun extractId3v2Lyrics(data: ByteArray): String? {
+        if (data.size < 10) return null
+        if (data[0] != 'I'.code.toByte() ||
+            data[1] != 'D'.code.toByte() ||
+            data[2] != '3'.code.toByte()
+        ) {
+            return null
+        }
+        val ver = data[3].toInt() and 0xFF
+        if (ver < 2 || ver > 4) return null
+        val tagSize = readSynchsafe(data, 6)
+        if (tagSize <= 0 || 10 + tagSize > data.size) return null
+
+        val idLen = if (ver == 2) 3 else 4
+        val sizeLen = if (ver == 2) 3 else 4
+        val hasFlags = ver >= 3
+        var pos = 10
+        val tagEnd = 10 + tagSize
+        while (pos + idLen + sizeLen + (if (hasFlags) 2 else 0) <= tagEnd) {
+            val id = String(data, pos, idLen, Charsets.ISO_8859_1)
+            if (id.all { it == '\u0000' }) break
+            val sizeOff = pos + idLen
+            val frameSize = when {
+                ver == 2 -> readIntBE(data, sizeOff, 3)
+                ver == 4 -> readSynchsafe(data, sizeOff)
+                else -> readIntBE(data, sizeOff, 4)
+            }
+            if (frameSize <= 0) break
+            val frameStart = sizeOff + sizeLen + (if (hasFlags) 2 else 0)
+            val frameEnd = frameStart + frameSize
+            if (frameEnd > tagEnd) break
+            if (id == "USLT" || id == "ULT") {
+                val text = parseId3LyricsFrame(data, frameStart, frameEnd)
+                if (!text.isNullOrBlank()) return text
+            }
+            pos = frameEnd
+        }
+        return null
+    }
+
+    private fun parseId3LyricsFrame(data: ByteArray, start: Int, end: Int): String? {
+        if (end - start < 4) return null
+        val enc = data[start].toInt() and 0xFF
+        var p = start + 1 + 3 // 编码字节 + 语言 3 字节
+        if (p >= end) return null
+        // 跳过内容描述符：单字节编码以 00 结尾，UTF-16 以 00 00 结尾
+        while (p < end) {
+            if (data[p] == 0.toByte()) {
+                if ((enc == 1 || enc == 2) && p + 1 < end && data[p + 1] == 0.toByte()) {
+                    p += 2
+                } else {
+                    p += 1
+                }
+                break
+            }
+            p++
+        }
+        if (p >= end) return null
+        val textBytes = data.copyOfRange(p, end)
+        return when (enc) {
+            0 -> String(textBytes, Charsets.ISO_8859_1)
+            1 -> decodeUtf16(textBytes)
+            2 -> String(textBytes, Charsets.UTF_16BE)
+            else -> String(textBytes, Charsets.UTF_8)
+        }.ifBlank { null }
+    }
+
+    private fun decodeUtf16(bytes: ByteArray): String {
+        return when {
+            bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() ->
+                String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+
+            bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() ->
+                String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+
+            else -> String(bytes, Charsets.UTF_16LE)
+        }
+    }
+
+    private fun extractId3v1Lyrics(tail: ByteArray): String? {
+        if (tail.size < 128) return null
+        val start = tail.size - 128
+        if (tail[start] != 'T'.code.toByte() ||
+            tail[start + 1] != 'A'.code.toByte() ||
+            tail[start + 2] != 'G'.code.toByte()
+        ) {
+            return null
+        }
+        val lyrics = String(tail, start + 125, 60, Charsets.ISO_8859_1)
+            .trim { it == ' ' || it == '\u0000' }
+        return lyrics.ifBlank { null }
+    }
+
+    private fun extractFlacLyrics(data: ByteArray): String? {
+        if (data.size < 8) return null
+        if (String(data, 0, 4, Charsets.ISO_8859_1) != "fLaC") return null
+        var pos = 4
+        var last = false
+        while (!last && pos + 4 <= data.size) {
+            val header = data[pos].toInt() and 0xFF
+            last = (header and 0x80) != 0
+            val type = header and 0x7F
+            val len = readIntBE(data, pos + 1, 3)
+            val bodyStart = pos + 4
+            val bodyEnd = bodyStart + len
+            if (bodyEnd > data.size) return null
+            if (type == 4) return parseVorbisLyrics(data, bodyStart, bodyEnd)
+            pos = bodyEnd
+        }
+        return null
+    }
+
+    private fun parseVorbisLyrics(data: ByteArray, start: Int, end: Int): String? {
+        var p = start
+        if (p + 4 > end) return null
+        val vendorLen = readIntLE(data, p)
+        p += 4 + vendorLen
+        if (p + 4 > end) return null
+        val count = readIntLE(data, p)
+        p += 4
+        var lyrics: String? = null
+        for (i in 0 until count) {
+            if (p + 4 > end) break
+            val len = readIntLE(data, p)
+            p += 4
+            if (p + len > end) break
+            val valueStart = p
+            val eq = indexOfByte(data, valueStart, p + len, '='.code.toByte())
+            if (eq > valueStart) {
+                val key = String(
+                    data, valueStart, eq - valueStart, Charsets.ISO_8859_1
+                )
+                if (key.equals("LYRICS", ignoreCase = true)) {
+                    lyrics = String(
+                        data, eq + 1, p + len - eq - 1, Charsets.UTF_8
+                    )
+                }
+            }
+            p += len
+        }
+        return lyrics?.ifBlank { null }
+    }
+
+    private fun indexOfByte(data: ByteArray, from: Int, to: Int, target: Byte): Int {
+        for (i in from until to) {
+            if (data[i] == target) return i
+        }
+        return -1
+    }
+
+    private fun readSynchsafe(data: ByteArray, off: Int): Int =
+        ((data[off].toInt() and 0x7F) shl 21) or
+            ((data[off + 1].toInt() and 0x7F) shl 14) or
+            ((data[off + 2].toInt() and 0x7F) shl 7) or
+            (data[off + 3].toInt() and 0x7F)
+
+    private fun readIntBE(data: ByteArray, off: Int, len: Int): Int {
+        var v = 0
+        for (i in 0 until len) v = (v shl 8) or (data[off + i].toInt() and 0xFF)
+        return v
+    }
+
+    private fun readIntLE(data: ByteArray, off: Int): Int =
+        (data[off].toInt() and 0xFF) or
+            ((data[off + 1].toInt() and 0xFF) shl 8) or
+            ((data[off + 2].toInt() and 0xFF) shl 16) or
+            ((data[off + 3].toInt() and 0xFF) shl 24)
+
     companion object {
         private const val REQ_PICK_FOLDER = 1001
         private const val MAX_DEPTH = 6
         private const val MAX_TEXT_BYTES = 512 * 1024
+        private const val MAX_COVER_BYTES = 5 * 1024 * 1024
     }
 }

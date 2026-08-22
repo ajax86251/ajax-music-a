@@ -137,3 +137,27 @@ abstract final class LrcParser {
     );
   }
 }
+
+/// 纯文本歌词按歌曲时长均分时间轴（参考 Windows 版：
+/// 网络纯文本歌词没有时间戳，均分后也能逐句高亮/滚动）。
+LrcDocument distributePlainText(LrcDocument doc, Duration duration) {
+  if (doc.synced || doc.lines.isEmpty) return doc;
+  final totalMs =
+      duration.inMilliseconds > 0
+      ? duration.inMilliseconds
+      : const Duration(seconds: 240).inMilliseconds;
+  final gap = totalMs / doc.lines.length;
+  final lines = doc.lines.asMap().entries.map((e) {
+    return LyricLine(
+      timestamp: Duration(milliseconds: (e.key * gap).round()),
+      text: e.value.text,
+    );
+  }).toList();
+  return LrcDocument(
+    lines: lines,
+    raw: doc.raw,
+    source: doc.source,
+    isUserSelected: doc.isUserSelected,
+    synced: false,
+  );
+}

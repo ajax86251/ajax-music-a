@@ -14,6 +14,14 @@ void main() {
         lyricsSourcePriority('manual'),
         greaterThan(lyricsSourcePriority('network')),
       );
+      expect(
+        lyricsSourcePriority('tag'),
+        greaterThan(lyricsSourcePriority('network')),
+      );
+      expect(
+        lyricsSourcePriority('manual'),
+        greaterThan(lyricsSourcePriority('tag')),
+      );
       expect(lyricsSourcePriority('auto'), lyricsSourcePriority('network'));
       expect(
         shouldReplaceLyrics(existingSource: 'manual', newSource: 'network'),

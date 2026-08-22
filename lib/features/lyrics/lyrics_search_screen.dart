@@ -75,21 +75,23 @@ class _LyricsSearchScreenState extends ConsumerState<LyricsSearchScreen> {
     });
   }
 
+  List<String> _queryParts(String query) => query
+      .split(RegExp(r'[-–—·|~、，,]+'))
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+
   String _parseTitle(String query, String fallback) {
     if (query.isEmpty) return fallback;
-    final parts = query.split(RegExp(r'\s[-–—·]\s'));
-    if (parts.length >= 2) {
-      return parts.last.trim();
-    }
+    final parts = _queryParts(query);
+    if (parts.length >= 2) return parts.last;
     return query;
   }
 
   String _parseArtist(String query, String fallback) {
     if (query.isEmpty) return fallback;
-    final parts = query.split(RegExp(r'\s[-–—·]\s'));
-    if (parts.length >= 2) {
-      return parts.first.trim();
-    }
+    final parts = _queryParts(query);
+    if (parts.length >= 2) return parts.first;
     return fallback;
   }
 
@@ -263,7 +265,7 @@ class _LyricsSearchScreenState extends ConsumerState<LyricsSearchScreen> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          '歌词会先查本地 .lrc，再查网络歌词，最后才用手动保存。\n同目录的同名 .lrc 文件会被自动发现。',
+                          '歌词会先查本地 .lrc，再查手动保存，最后才用网络搜索。\n同目录的同名 .lrc 文件会被自动发现。',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 12.5,
@@ -450,7 +452,7 @@ class _LyricsSearchScreenState extends ConsumerState<LyricsSearchScreen> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(32, 20, 32, 0),
                   child: Text(
-                    '歌词搜索需要联网，其余所有功能完全离线。\n歌词优先级：本地 LRC > 网络搜索 > 手动保存',
+                    '歌词搜索需要联网，其余所有功能完全离线。\n歌词优先级：本地 LRC > 手动选择 > 网络搜索',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 12,

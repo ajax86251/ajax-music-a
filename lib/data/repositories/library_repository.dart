@@ -15,11 +15,15 @@ class AlbumGroup {
     required this.name,
     required this.artist,
     required this.count,
+    this.artworkPath,
   });
 
   final String name;
   final String artist;
   final int count;
+
+  /// 该专辑下第一首有封面的歌曲封面路径（内嵌或网络缓存）
+  final String? artworkPath;
 }
 
 /// 歌手聚合（UI 展示用）
@@ -230,6 +234,13 @@ class LibraryRepository {
             errors.add('${f.name}: 边车歌词读取失败');
           }
         }
+
+        // 内嵌歌词入库（source=tag；优先级：本地 .lrc > 手动 > 内嵌 > 网络，
+        // 参考 Windows 版：侧车 .lrc > 内嵌歌词 > 在线歌词）
+        final embedded = f.embeddedLyrics;
+        if (embedded != null && embedded.trim().isNotEmpty) {
+          await saveLyrics(songId, embedded, source: 'tag');
+        }
       } catch (e) {
         failed++; // 单文件失败不影响整体（claude.md §32）
         if (errors.length < 8) {
@@ -305,6 +316,65 @@ class LibraryRepository {
             ..limit(limit))
           .get();
 
+  Future<Song?> songById(int id) =>
+      (_db.select(_db.songs)..where((s) => s.id.equals(id))).getSingleOrNull();
+
+  /// 尚未获得封面的歌曲（内嵌 / 同目录封面 / 网络封面都没有）
+  Future<List<Song>> songsWithoutArtwork() async {
+    final songs = await allSongs();
+    return songs
+        .where((s) => s.artworkPath == null || s.artworkPath!.isEmpty)
+        .toList();
+  }
+
+  /// 写入某首歌的封面路径（网络封面下载成功后调用）
+  Future<void> setSongArtwork(int songId, String path) async {
+    await (_db.update(_db.songs)..where((s) => s.id.equals(songId))).write(
+      SongsCompanion(artworkPath: Value(path)),
+    );
+  }
+
+  // ---------- 网络封面缓存状态（cover_art_cache） ----------
+
+  Future<CoverCacheData?> coverCacheByKey(String key) =>
+      (_db.select(_db.coverCache)..where((c) => c.cacheKey.equals(key)))
+          .getSingleOrNull();
+
+  Future<List<CoverCacheData>> allCoverCache() =>
+      (_db.select(_db.coverCache)).get();
+
+  Future<void> saveCoverCache({
+    required String cacheKey,
+    required String status,
+    String? filePath,
+  }) async {
+    final now = DateTime.now();
+    final existing =
+        await (_db.select(_db.coverCache)
+              ..where((c) => c.cacheKey.equals(cacheKey)))
+            .getSingleOrNull();
+    if (existing == null) {
+      await _db.into(_db.coverCache).insert(
+        CoverCacheCompanion.insert(
+          cacheKey: cacheKey,
+          status: status,
+          filePath: Value(filePath),
+          updatedAt: now,
+        ),
+      );
+    } else {
+      await (_db.update(_db.coverCache)
+            ..where((c) => c.cacheKey.equals(cacheKey)))
+          .write(
+            CoverCacheCompanion(
+              status: Value(status),
+              filePath: Value(filePath),
+              updatedAt: Value(now),
+            ),
+          );
+    }
+  }
+
   /// 数据库索引搜索（claude.md §29：搜索不重新扫描磁盘）
   Future<List<Song>> search(String query) {
     final q = query.trim();
@@ -352,7 +422,8 @@ class LibraryRepository {
 
   // ---------- 歌词（claude.md §13 / §14） ----------
 
-  /// 获取歌曲歌词（已按优先级：本地 > 网络 > 手动）
+  /// 获取歌曲歌词（已按优先级：本地 > 手动 > 网络；
+  /// 内容为空的歌词行直接跳过，保证「本地不可用就回落到网络」）
   Future<Lyric?> getLyrics(int songId) async {
     final rows = await (_db.select(
       _db.lyrics,
@@ -363,6 +434,9 @@ class LibraryRepository {
       if (pr != 0) return pr;
       return b.updatedAt.compareTo(a.updatedAt);
     });
+    for (final row in rows) {
+      if (row.content.trim().isNotEmpty) return row;
+    }
     return rows.firstOrNull;
   }
 
@@ -545,22 +619,32 @@ class LibraryRepository {
   // ---------- 聚合 / 统计 ----------
 
   Future<List<AlbumGroup>> albums() async {
-    final album = _db.songs.album;
-    final rows =
-        await (_db.selectOnly(_db.songs)
-              ..addColumns([album, _db.songs.artist, album.count()])
-              ..groupBy([album])
-              ..orderBy([OrderingTerm.asc(album)]))
-            .get();
-    return rows
-        .map(
-          (r) => AlbumGroup(
-            name: r.read(album) ?? '未知专辑',
-            artist: r.read(_db.songs.artist) ?? '',
-            count: r.read(album.count()) ?? 0,
-          ),
-        )
-        .toList();
+    // 在 Dart 侧聚合：顺带取每张专辑第一首有封面的路径，
+    // 让专辑网格也能展示内嵌/网络封面。
+    final songs = await allSongs();
+    final groups = <String, List<Song>>{};
+    for (final s in songs) {
+      groups.putIfAbsent(s.album.isEmpty ? '未知专辑' : s.album, () => []).add(s);
+    }
+    final result = groups.entries.map((e) {
+      final list = e.value;
+      final artist = list
+          .where((s) => s.artist.isNotEmpty)
+          .map((s) => s.artist)
+          .firstOrNull;
+      final artwork = list
+          .map((s) => s.artworkPath)
+          .where((p) => p != null && p.isNotEmpty)
+          .firstOrNull;
+      return AlbumGroup(
+        name: e.key,
+        artist: artist ?? '',
+        count: list.length,
+        artworkPath: artwork,
+      );
+    }).toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    return result;
   }
 
   Future<List<ArtistGroup>> artists() async {
